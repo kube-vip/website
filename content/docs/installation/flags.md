@@ -13,6 +13,8 @@ These flags are typically used in the kube-vip manifest generation process.
 | ------------------- | ---------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | **Troubleshooting** |                        |                                                                       |                                                                                 |
 |                     | `--log`                | default 4                                                             | Set to `-4` for debugging logs                                                  |
+|                     | `--logFormat`          | `text` or `json` (default `text`)                                       | Log output format                                                               |
+|                     | `--logTimestampFormat` | `rfc3339` or `unix-ms` (default `rfc3339`)                               | Timestamp format for JSON logs                                                  |
 |                     | `--healthCheckPort`    | default 0 (disabled)                                                  | If set to non-zero (> 1024), the port that the healthcheck will listen on       |
 | **Mode**            |                        |                                                                       |                                                                                 |
 |                     | `--arp`                | Enables ARP broadcasts from Leader                                    |                                                                                 |
@@ -86,7 +88,7 @@ These environment variables are usually part of a kube-vip manifest and used whe
 More environment variables can be read through the `pkg/kubevip/config_envvar.go` file.
 
 {{< tip "warning" >}}
-Keep in mind Environment Variables always win against Flags.
+For `manager` and `service`, explicitly set flags take precedence, followed by environment variables and the configuration file. When generating a manifest, environment variables take precedence over flags.
 {{< /tip >}}
 
 
@@ -94,6 +96,8 @@ Keep in mind Environment Variables always win against Flags.
 | ------------------- | --------------------- |---------------------------------------------------------------------------------| ------------------------------------------------------------------------------- |
 | **Troubleshooting** |                       |                                                                                 |                                                                                 |
 |                     | `vip_loglevel`        | default 4                                                                       | Set to `-4` for debugging logs                                                  |
+|                     | `vip_logformat`       | `text` or `json` (default `text`)                                                 | Log output format                                                               |
+|                     | `vip_logtimestampformat` | `rfc3339` or `unix-ms` (default `rfc3339`)                                     | Timestamp format for JSON logs                                                  |
 |                     | `health_check_port`   | default 0 (disabled)                                                            | If set to non-zero (> 1024), the port that the healthcheck will listen on       |
 | **Mode**            |                       |                                                                                 |                                                                                 |
 |                     | `cp_enable`           | Enables kube-vip control plane functionality                                    |                                                                                 |
@@ -154,3 +158,7 @@ Keep in mind Environment Variables always win against Flags.
 |                     | `egress_withnftables` | Uses nftables instead of iptables                                               |                                                                                 |
 | **Prometheus**      |                       |                                                                                 |                                                                                 |
 |                     | `prometheus_server`   | Default `:2112`                                                                 | Host and port for the Prometheus metrics HTTP server. Set to `""` to disable.   |
+
+## JSON logging
+
+Starting with kube-vip v1.3.2, `manager` and `service` can write JSON logs to stderr, one object per line. In the file passed to `--config-file`, set `logFormat: json` and optionally `logTimestampFormat: unix-ms` for integer Unix milliseconds.
