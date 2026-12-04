@@ -9,11 +9,18 @@ description: >
 
 In BGP mode without leader election, every kube-vip instance on every control-plane node announces the same VIP. Typically, an upstream BGP router uses ECMP (Equal-Cost Multi-Path) to distribute API traffic evenly across all announcing nodes.
 
-If a node's kube-apiserver goes down while kubelet (and therefore the kube-vip static pod) remains running, kube-vip continues to advertise the BGP route. The upstream router keeps sending a share of API traffic to the dead apiserver, creating a **black hole** for that fraction of requests. This condition persists until either kube-vip is stopped or the kube-apiserver becomes healthy again.
+In ARP mode with leader election, by contrast, a single kube-vip instance acquires leadership and announces the VIP.
+
+Both modes face a similar problem: if a node's kube-apiserver becomes unhealthy while kubelet (and therefore the kube-vip static pod) remains running, kube-vip may continue advertising the BGP route or holding ARP leadership.
+
+In BGP mode, the upstream router continues sending a share of API traffic to the unhealthy node, creating a black hole for that fraction of requests. In ARP mode, the VIP remains on the unhealthy leader, causing API requests sent to the VIP to fail.
 
 ## The Solution
 
-kube-vip can poll a configurable HTTP(S) endpoint to gate the BGP route announcement. When the endpoint becomes unreachable or returns a non-200 status for a configurable number of consecutive checks, kube-vip **withdraws the BGP route**, removing the unhealthy node from the ECMP set. Once the endpoint recovers, the route is **re-announced** automatically.
+kube-vip can poll a configurable HTTP(S) endpoint to monitor the health of control plane. When the endpoint becomes unreachable or returns a non-200 status for a configurable number of consecutive checks, kube-vip:
+
+- **withdraws the BGP route**, removing the unhealthy node from the ECMP set, 
+- or **relinquishes the ARP leadership**, releasing the unhealthy node from the announcement leadership.
 
 The recommended endpoint is the Kubernetes API server's built-in `/livez` health check:
 
@@ -29,11 +36,11 @@ The health check is **disabled by default**. Set `control_plane_health_check_add
 
 
 | Variable                                       | Usage                                                                                                                                                                                        | Default |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| ---------------------------------------------- |----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------| ------- |
 | `control_plane_health_check_address`           | URL to poll (e.g. `https://localhost:6443/livez`). Empty disables the health check.                                                                                                          | `""`    |
 | `control_plane_health_check_period_seconds`    | Seconds between health check requests                                                                                                                                                        | `5`     |
 | `control_plane_health_check_timeout_seconds`   | Timeout in seconds for each HTTP request                                                                                                                                                     | `3`     |
-| `control_plane_health_check_failure_threshold` | Consecutive failures before the BGP route is withdrawn                                                                                                                                       | `3`     |
+| `control_plane_health_check_failure_threshold` | Consecutive failures before the BGP route is withdrawn or ARP leadership relinquished                                                                                                        | `3`     |
 | `control_plane_health_check_ca_path`           | Path to a PEM CA certificate for HTTPS verification. When empty, the system trust store is used. If your kube-apiserver cert uses a private CA, you'll need to point this to that CA's cert. | `""`    |
 
 
@@ -52,6 +59,10 @@ The same options are available as CLI flags for manifest generation:
 
 
 ## Behavior
+
+Behavior is different for each mode: BGP and ARP.
+
+### BGP mode
 
 1. **Startup** -- kube-vip begins polling the health check address immediately. The BGP route is **not announced until the first successful check**. This prevents advertising a node whose apiserver hasn't started yet.
 2. **Healthy** -- each HTTP 200 response resets the consecutive failure counter. If the route was previously withdrawn, it is re-announced.
